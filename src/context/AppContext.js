@@ -2,6 +2,7 @@ import React, { createContext, useContext, useMemo, useState } from 'react';
 import { PRODUCTS } from '../data/mock';
 
 const AppContext = createContext(null);
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export function AppProvider({ children }) {
   const [user, setUser] = useState(null);
@@ -10,20 +11,23 @@ export function AppProvider({ children }) {
   const [favorites, setFavorites] = useState([]); // [productId]
   const [orders, setOrders] = useState([]);
 
-  // Autenticação (simulada)
+  // Autenticação (simulada). Os erros são chaves de tradução.
   const login = (email, password) => {
-    if (!email || !password) return { ok: false, error: 'Preencha o email e a palavra-passe.' };
+    if (!email || !password) return { ok: false, error: 'auth.err.fillLogin' };
+    if (!EMAIL_REGEX.test(email)) return { ok: false, error: 'auth.err.email' };
     const name = email.split('@')[0];
-    setUser({ name: name.charAt(0).toUpperCase() + name.slice(1), email });
-    return { ok: true };
+    const u = { name: name.charAt(0).toUpperCase() + name.slice(1), email };
+    setUser(u);
+    return { ok: true, user: u };
   };
 
   const register = (name, email, password) => {
-    if (!name || !email || !password) return { ok: false, error: 'Preencha todos os campos.' };
-    if (password.length < 6)
-      return { ok: false, error: 'A palavra-passe deve ter pelo menos 6 caracteres.' };
-    setUser({ name, email });
-    return { ok: true };
+    if (!name || !email || !password) return { ok: false, error: 'auth.err.fillAll' };
+    if (!EMAIL_REGEX.test(email)) return { ok: false, error: 'auth.err.email' };
+    if (password.length < 6) return { ok: false, error: 'auth.err.password' };
+    const u = { name, email };
+    setUser(u);
+    return { ok: true, user: u };
   };
 
   const logout = () => {
@@ -78,10 +82,14 @@ export function AppProvider({ children }) {
     const id = 'u' + Date.now();
     const product = {
       id,
-      ...data,
+      title: data.title,
+      description: data.description,
       price: Number(data.price),
+      category: data.category,
+      condition: data.condition,
+      location: data.location,
       image: `https://picsum.photos/seed/${id}/600/600`,
-      seller: { name: user?.name || 'Eu', rating: 5, phone: data.phone || '' },
+      seller: { name: user?.name || '-', rating: 5, phone: data.phone || '' },
       ownerEmail: user?.email,
       createdAt: new Date().toISOString().slice(0, 10),
     };
@@ -101,10 +109,17 @@ export function AppProvider({ children }) {
   const placeOrder = (shipping) => {
     const order = {
       id: 'ENC-' + String(Date.now()).slice(-6),
-      items: cartItems.map((i) => ({ title: i.product.title, price: i.product.price, qty: i.qty })),
-      total: cartTotal,
+      items: cartItems.map((i) => ({
+        productId: i.productId,
+        product: i.product,
+        price: i.product.price,
+        qty: i.qty,
+      })),
+      subtotal: cartTotal,
+      deliveryFee: shipping.deliveryFee,
+      total: cartTotal + shipping.deliveryFee,
       shipping,
-      status: 'Pendente',
+      status: 'pending',
       date: new Date().toISOString().slice(0, 10),
     };
     setOrders((prev) => [order, ...prev]);

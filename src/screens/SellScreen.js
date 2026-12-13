@@ -1,37 +1,44 @@
 import React, { useState } from 'react';
-import {
-  Alert,
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
-import { colors, radius, spacing } from '../theme';
-import { CATEGORIES } from '../data/mock';
+import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { spacing } from '../theme';
+import { CATEGORIES, CONDITIONS, MZ_PHONE_REGEX } from '../data/mock';
 import { useApp } from '../context/AppContext';
-import { Button, EmptyState, Input } from '../components/ui';
+import { useSettings, useThemedStyles } from '../context/SettingsContext';
+import { useStatus } from '../context/StatusContext';
+import { useResponsive } from '../hooks/useResponsive';
+import { Button, Card, Chip, Container, EmptyState, Input, Screen } from '../components/ui';
 
-const CONDITIONS = ['Novo', 'Usado'];
-const EMPTY = { title: '', price: '', category: '', condition: 'Usado', location: '', phone: '', description: '' };
+const EMPTY = {
+  title: '',
+  price: '',
+  category: '',
+  condition: 'used',
+  location: '',
+  phone: '',
+  description: '',
+};
 
 export default function SellScreen({ navigation }) {
   const { user, addProduct } = useApp();
+  const { t } = useSettings();
+  const status = useStatus();
+  const { gutter, formMaxWidth, isWide } = useResponsive();
+  const styles = useThemedStyles(makeStyles);
   const [form, setForm] = useState(EMPTY);
   const [errors, setErrors] = useState({});
 
   if (!user) {
     return (
-      <View style={{ flex: 1, backgroundColor: colors.background }}>
+      <Screen>
         <EmptyState
           icon="pricetag-outline"
-          title="Venda os seus produtos"
-          subtitle="Inicie sessão para publicar um anúncio."
-          action={<Button title="Iniciar sessão" onPress={() => navigation.navigate('Login')} />}
+          title={t('sell.guest.title')}
+          subtitle={t('sell.guest.subtitle')}
+          action={
+            <Button title={t('auth.login.title')} onPress={() => navigation.navigate('Login')} />
+          }
         />
-      </View>
+      </Screen>
     );
   }
 
@@ -39,123 +46,142 @@ export default function SellScreen({ navigation }) {
 
   const submit = () => {
     const e = {};
-    if (form.title.trim().length < 3) e.title = 'Título muito curto.';
+    const phone = form.phone.replace(/\s/g, '');
+    if (form.title.trim().length < 3) e.title = t('sell.err.title');
     if (!form.price || isNaN(Number(form.price)) || Number(form.price) <= 0)
-      e.price = 'Indique um preço válido.';
-    if (!form.category) e.category = 'Escolha uma categoria.';
-    if (!form.location.trim()) e.location = 'Indique a localização.';
-    if (form.description.trim().length < 10) e.description = 'Descreva melhor o produto.';
+      e.price = t('sell.err.price');
+    if (!form.category) e.category = t('sell.err.category');
+    if (!form.location.trim()) e.location = t('sell.err.location');
+    if (phone && !MZ_PHONE_REGEX.test(phone)) e.phone = t('sell.err.phone');
+    if (form.description.trim().length < 10) e.description = t('sell.err.description');
     setErrors(e);
-    if (Object.keys(e).length) return;
 
-    const product = addProduct({ ...form, title: form.title.trim() });
+    if (Object.keys(e).length) {
+      status.error({ title: t('sell.invalid.title'), message: t('sell.invalid.message') });
+      return;
+    }
+
+    const product = addProduct({
+      ...form,
+      phone,
+      title: form.title.trim(),
+      description: form.description.trim(),
+    });
     setForm(EMPTY);
-    Alert.alert('Publicado', 'O seu anúncio já está visível.', [
-      { text: 'Ver anúncio', onPress: () => navigation.navigate('ProductDetail', { id: product.id }) },
-    ]);
+    status.success({
+      title: t('sell.success.title'),
+      message: t('sell.success.message'),
+      primary: {
+        text: t('sell.success.view'),
+        onPress: () => navigation.navigate('ProductDetail', { id: product.id }),
+      },
+      secondary: { text: t('sell.success.new') },
+    });
   };
 
   return (
+    <Screen>
     <KeyboardAvoidingView
-      style={{ flex: 1, backgroundColor: colors.background }}
+      style={{ flex: 1 }}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
-      <ScrollView contentContainerStyle={{ padding: spacing.lg }} keyboardShouldPersistTaps="handled">
-        <Input
-          label="Título"
-          value={form.title}
-          onChangeText={set('title')}
-          placeholder="Ex.: Smartphone 128GB"
-          error={errors.title}
-        />
-        <Input
-          label="Preço (Kz)"
-          value={form.price}
-          onChangeText={(v) => set('price')(v.replace(/[^0-9.]/g, ''))}
-          keyboardType="numeric"
-          placeholder="0"
-          error={errors.price}
-        />
+      <ScrollView contentContainerStyle={{ padding: gutter }} keyboardShouldPersistTaps="handled">
+        <Container maxWidth={formMaxWidth}>
+          <Card>
+            <Input
+              label={t('sell.title')}
+              value={form.title}
+              onChangeText={set('title')}
+              placeholder={t('sell.titlePh')}
+              error={errors.title}
+            />
 
-        <Text style={styles.label}>Categoria</Text>
-        <View style={styles.wrap}>
-          {CATEGORIES.filter((c) => c.id !== 'all').map((c) => {
-            const active = form.category === c.id;
-            return (
-              <Pressable
-                key={c.id}
-                onPress={() => set('category')(c.id)}
-                style={[styles.chip, active && styles.chipActive]}
-              >
-                <Text style={[styles.chipText, active && { color: '#fff' }]}>{c.name}</Text>
-              </Pressable>
-            );
-          })}
-        </View>
-        {errors.category ? <Text style={styles.error}>{errors.category}</Text> : null}
+            <View style={isWide ? styles.twoCols : null}>
+              <Input
+                label={t('sell.price')}
+                value={form.price}
+                onChangeText={(v) => set('price')(v.replace(/[^0-9.]/g, ''))}
+                keyboardType="numeric"
+                placeholder="0"
+                error={errors.price}
+                style={isWide ? { flex: 1 } : null}
+              />
+              <Input
+                label={t('sell.phone')}
+                value={form.phone}
+                onChangeText={(v) => set('phone')(v.replace(/[^0-9\s]/g, ''))}
+                keyboardType="phone-pad"
+                placeholder="84 123 4567"
+                maxLength={11}
+                error={errors.phone}
+                style={isWide ? { flex: 1 } : null}
+              />
+            </View>
 
-        <Text style={[styles.label, { marginTop: spacing.md }]}>Estado</Text>
-        <View style={styles.wrap}>
-          {CONDITIONS.map((c) => {
-            const active = form.condition === c;
-            return (
-              <Pressable
-                key={c}
-                onPress={() => set('condition')(c)}
-                style={[styles.chip, active && styles.chipActive]}
-              >
-                <Text style={[styles.chipText, active && { color: '#fff' }]}>{c}</Text>
-              </Pressable>
-            );
-          })}
-        </View>
+            <Text style={styles.label}>{t('sell.category')}</Text>
+            <View style={styles.wrap}>
+              {CATEGORIES.filter((c) => c.id !== 'all').map((c) => (
+                <Chip
+                  key={c.id}
+                  icon={c.icon}
+                  label={t(`cat.${c.id}`)}
+                  active={form.category === c.id}
+                  onPress={() => set('category')(c.id)}
+                />
+              ))}
+            </View>
+            {errors.category ? <Text style={styles.error}>{errors.category}</Text> : null}
 
-        <Input
-          label="Localização"
-          value={form.location}
-          onChangeText={set('location')}
-          placeholder="Ex.: Luanda, Talatona"
-          error={errors.location}
-          style={{ marginTop: spacing.md }}
-        />
-        <Input
-          label="Telefone de contacto"
-          value={form.phone}
-          onChangeText={set('phone')}
-          keyboardType="phone-pad"
-          placeholder="9XXXXXXXX"
-          maxLength={9}
-        />
-        <Input
-          label="Descrição"
-          value={form.description}
-          onChangeText={set('description')}
-          placeholder="Detalhes, estado, acessórios incluídos..."
-          multiline
-          error={errors.description}
-        />
+            <Text style={[styles.label, { marginTop: spacing.md }]}>{t('sell.condition')}</Text>
+            <View style={styles.wrap}>
+              {CONDITIONS.map((c) => (
+                <Chip
+                  key={c}
+                  label={t(`cond.${c}`)}
+                  active={form.condition === c}
+                  onPress={() => set('condition')(c)}
+                />
+              ))}
+            </View>
 
-        <Text style={styles.hint}>
-          Nesta versão MVP é atribuída uma imagem de exemplo ao anúncio.
-        </Text>
+            <Input
+              label={t('sell.location')}
+              value={form.location}
+              onChangeText={set('location')}
+              placeholder={t('sell.locationPh')}
+              error={errors.location}
+              style={{ marginTop: spacing.md }}
+            />
+            <Input
+              label={t('sell.description')}
+              value={form.description}
+              onChangeText={set('description')}
+              placeholder={t('sell.descriptionPh')}
+              multiline
+              error={errors.description}
+            />
 
-        <Button title="Publicar anúncio" onPress={submit} style={{ marginTop: spacing.md }} />
+            <Text style={styles.hint}>{t('sell.hint')}</Text>
+
+            <Button
+              icon="checkmark"
+              title={t('sell.publish')}
+              onPress={submit}
+              style={{ marginTop: spacing.lg }}
+            />
+          </Card>
+        </Container>
       </ScrollView>
     </KeyboardAvoidingView>
+    </Screen>
   );
 }
 
-const styles = StyleSheet.create({
-  label: { fontSize: 14, fontWeight: '500', color: colors.text, marginBottom: 6 },
-  wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
-  chip: {
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 20,
-    backgroundColor: colors.chip,
-  },
-  chipActive: { backgroundColor: colors.primary },
-  chipText: { fontSize: 13, fontWeight: '500', color: colors.text },
-  error: { color: colors.danger, fontSize: 13, marginTop: 4 },
-  hint: { fontSize: 12, color: colors.textMuted },
-});
+const makeStyles = (c) =>
+  StyleSheet.create({
+    twoCols: { flexDirection: 'row', gap: spacing.md },
+    label: { fontSize: 13, fontWeight: '500', color: c.textDim, marginBottom: 6 },
+    wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+    error: { color: c.accent2, fontSize: 13, marginTop: 4 },
+    hint: { fontSize: 12, color: c.textDim },
+  });
